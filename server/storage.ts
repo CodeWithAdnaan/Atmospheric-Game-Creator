@@ -1,38 +1,21 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import { db } from "./db";
+import { leaderboard, type InsertLeaderboard, type LeaderboardEntry } from "@shared/schema";
+import { desc } from "drizzle-orm";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  getTopLeaderboard(limit?: number): Promise<LeaderboardEntry[]>;
+  createLeaderboardEntry(entry: InsertLeaderboard): Promise<LeaderboardEntry>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
+export class DatabaseStorage implements IStorage {
+  async getTopLeaderboard(limit: number = 10): Promise<LeaderboardEntry[]> {
+    return await db.select().from(leaderboard).orderBy(desc(leaderboard.depthReached)).limit(limit);
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
-  }
-
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
-  }
-
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async createLeaderboardEntry(entry: InsertLeaderboard): Promise<LeaderboardEntry> {
+    const [newEntry] = await db.insert(leaderboard).values(entry).returning();
+    return newEntry;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
