@@ -42,16 +42,35 @@ export class DepthfallScene extends Phaser.Scene {
   }
 
   preload() {
-    // Procedurally generate all assets
+    // ASSET REPLACEMENT GUIDE:
+    // To replace player.png (diver), jellyfish.png, or seabed.jpg:
+    // 1. Place your files in client/public/assets/
+    // 2. Uncomment the load.image lines below and comment out the procedural generation lines.
+
+    // this.load.image('diver', 'assets/player.png');
+    // this.load.image('jellyfish', 'assets/jellyfish.png');
+    // this.load.image('seabed', 'assets/seabed.jpg');
+
+    // AUDIO REPLACEMENT GUIDE:
+    // To replace ambient.mp3 or collision.mp3:
+    // 1. Place your files in client/public/assets/
+    // 2. Ensure they are loaded below.
+    
+    this.load.audio('ambient', 'assets/ambient.mp3');
+    this.load.audio('collision', 'assets/collision.mp3');
+
+    // Procedurally generate assets if images are missing
     const g = this.make.graphics({ x: 0, y: 0, add: false });
     
-    // Diver
-    g.clear();
-    g.fillStyle(0x00ffff, 1);
-    g.fillCircle(12, 12, 12);
-    g.fillStyle(0xffffff, 0.8);
-    g.fillCircle(12, 6, 4); // Helmet visor
-    g.generateTexture('diver', 24, 24);
+    // Diver (Replaceable with player.png)
+    if (!this.textures.exists('diver')) {
+      g.clear();
+      g.fillStyle(0x00ffff, 1);
+      g.fillCircle(12, 12, 12);
+      g.fillStyle(0xffffff, 0.8);
+      g.fillCircle(12, 6, 4); // Helmet visor
+      g.generateTexture('diver', 24, 24);
+    }
     
     // Snow particle
     g.clear();
@@ -59,18 +78,20 @@ export class DepthfallScene extends Phaser.Scene {
     g.fillCircle(2, 2, 2);
     g.generateTexture('snow', 4, 4);
     
-    // Jellyfish
-    g.clear();
-    g.fillStyle(0xaa88ff, 0.5);
-    g.beginPath();
-    g.arc(20, 15, 15, Math.PI, 0);
-    g.fillPath();
-    g.lineStyle(2, 0xaa88ff, 0.4);
-    g.moveTo(10, 15); g.lineTo(5, 40);
-    g.moveTo(20, 15); g.lineTo(20, 45);
-    g.moveTo(30, 15); g.lineTo(35, 40);
-    g.strokePath();
-    g.generateTexture('jellyfish', 40, 50);
+    // Jellyfish (Replaceable with jellyfish.png)
+    if (!this.textures.exists('jellyfish')) {
+      g.clear();
+      g.fillStyle(0xaa88ff, 0.5);
+      g.beginPath();
+      g.arc(20, 15, 15, Math.PI, 0);
+      g.fillPath();
+      g.lineStyle(2, 0xaa88ff, 0.4);
+      g.moveTo(10, 15); g.lineTo(5, 40);
+      g.moveTo(20, 15); g.lineTo(20, 45);
+      g.moveTo(30, 15); g.lineTo(35, 40);
+      g.strokePath();
+      g.generateTexture('jellyfish', 40, 50);
+    }
 
     // Piranha
     g.clear();
@@ -92,10 +113,22 @@ export class DepthfallScene extends Phaser.Scene {
   create() {
     this.physics.world.setBounds(0, 0, 3000, 4000);
     this.lights.enable().setAmbientColor(0x334455);
+
+    // Audio setup
+    try {
+      this.sound.play('ambient', { loop: true, volume: 0.5 });
+    } catch (e) {
+      console.warn("Audio context not started or file missing");
+    }
     
-    // Background gradient (simulated by a large rect)
-    const bg = this.add.rectangle(1500, 2000, 3000, 4000, 0x020510).setDepth(-100);
-    bg.setPipeline('Light2D');
+    // Background gradient or Seabed image
+    if (this.textures.exists('seabed')) {
+      const bg = this.add.image(1500, 2000, 'seabed').setDisplaySize(3000, 4000).setDepth(-100);
+      bg.setPipeline('Light2D');
+    } else {
+      const bg = this.add.rectangle(1500, 2000, 3000, 4000, 0x020510).setDepth(-100);
+      bg.setPipeline('Light2D');
+    }
 
     // Player setup
     this.player = this.physics.add.sprite(1500, 100, 'diver');
@@ -170,7 +203,15 @@ export class DepthfallScene extends Phaser.Scene {
   private handleDamage(amount: number) {
     if (this.isDead) return;
     this.oxygen -= amount;
+    
+    // Collision feedback
     this.cameras.main.shake(200, 0.01);
+    this.cameras.main.flash(100, 255, 0, 0, true);
+    
+    try {
+      this.sound.play('collision');
+    } catch (e) {}
+
     // Push back player slightly
     this.player.setVelocity(Phaser.Math.Between(-100, 100), -150);
   }
