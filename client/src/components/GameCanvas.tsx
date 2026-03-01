@@ -9,6 +9,15 @@ export function GameCanvas(props: GameCanvasProps) {
   const gameRef = useRef<Phaser.Game | null>(null);
 
   useEffect(() => {
+    if (gameRef.current) {
+      const scene = gameRef.current.scene.getScene('Depthfall') as DepthfallScene;
+      if (scene) {
+        scene.updateCallbacks(props);
+      }
+    }
+  }, [props]);
+
+  useEffect(() => {
     if (!containerRef.current) return;
 
     const config: Phaser.Types.Core.GameConfig = {

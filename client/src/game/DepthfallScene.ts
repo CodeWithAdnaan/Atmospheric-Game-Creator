@@ -41,6 +41,10 @@ export class DepthfallScene extends Phaser.Scene {
     this.timeSinceLastUI = 0;
   }
 
+  updateCallbacks(data: SceneCallbacks) {
+    this.callbacks = data;
+  }
+
   preload() {
     // ASSET REPLACEMENT GUIDE:
     // To replace player.png (diver), jellyfish.png, or seabed.jpg:
@@ -251,7 +255,7 @@ export class DepthfallScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number) {
-    if (this.isDead) return;
+    if (this.isDead || !this.callbacks || !this.callbacks.onUpdateUI) return;
 
     // Depth bounds 0 to 4000
     const depth = Math.max(0, Math.floor(this.player.y));
