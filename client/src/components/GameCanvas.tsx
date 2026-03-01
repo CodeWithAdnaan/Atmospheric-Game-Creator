@@ -7,15 +7,19 @@ interface GameCanvasProps extends SceneCallbacks {}
 export function GameCanvas(props: GameCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Phaser.Game | null>(null);
+  const callbacksRef = useRef<SceneCallbacks>(props);
+
+  const syncCallbacksToScene = (game: Phaser.Game): boolean => {
+    const scene = game.scene.keys['Depthfall'] as DepthfallScene | undefined;
+    if (!scene) return false;
+    scene.updateCallbacks(callbacksRef.current);
+    return true;
+  };
 
   useEffect(() => {
-    if (gameRef.current) {
-      const scene = gameRef.current.scene.getScene('Depthfall') as DepthfallScene;
-      if (scene) {
-        scene.updateCallbacks(props);
-      }
-    }
-  }, [props]);
+    callbacksRef.current = props;
+    if (gameRef.current) syncCallbacksToScene(gameRef.current);
+  }, [props.onUpdateUI, props.onGameOver, props.onEnding]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -30,7 +34,7 @@ export function GameCanvas(props: GameCanvasProps) {
         default: 'arcade',
         arcade: {
           gravity: { x: 0, y: 0 },
-          debug: false
+          debug: true // enable physics debug boxes for troubleshooting
         }
       },
       scene: [DepthfallScene]
@@ -39,8 +43,14 @@ export function GameCanvas(props: GameCanvasProps) {
     const game = new Phaser.Game(config);
     gameRef.current = game;
 
+    const sceneSyncInterval = window.setInterval(() => {
+      if (syncCallbacksToScene(game)) {
+        window.clearInterval(sceneSyncInterval);
+      }
+    }, 50);
+
     game.events.once('ready', () => {
-      game.scene.start('Depthfall', props);
+      syncCallbacksToScene(game);
     });
 
     const handleResize = () => {
@@ -49,11 +59,12 @@ export function GameCanvas(props: GameCanvasProps) {
     window.addEventListener('resize', handleResize);
 
     return () => {
+      window.clearInterval(sceneSyncInterval);
       window.removeEventListener('resize', handleResize);
       game.destroy(true);
       gameRef.current = null;
     };
-  }, []); // Empty deps - we only want to init once. We rely on the scene storing the callbacks on init.
+  }, []);
 
   return <div ref={containerRef} className="w-full h-full absolute inset-0 z-0 bg-black" />;
 }

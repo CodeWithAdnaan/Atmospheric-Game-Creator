@@ -18,7 +18,11 @@ export class DepthfallScene extends Phaser.Scene {
   
   private oxygen: number = 100;
   private isDead: boolean = false;
-  private callbacks!: SceneCallbacks;
+  private callbacks: SceneCallbacks = {
+    onUpdateUI: () => {},
+    onGameOver: () => {},
+    onEnding: () => {},
+  };
   
   private playerLight!: Phaser.GameObjects.Light;
   private pressureOverlay!: Phaser.GameObjects.Rectangle;
@@ -29,20 +33,40 @@ export class DepthfallScene extends Phaser.Scene {
   
   private container!: Phaser.Physics.Arcade.Sprite;
   private timeSinceLastUI: number = 0;
+  private ambientAudioLoaded: boolean = false;
+  private collisionAudioLoaded: boolean = false;
+  private readonly startY: number = 100;
 
   constructor() {
     super('Depthfall');
   }
 
-  init(data: SceneCallbacks) {
-    this.callbacks = data;
+  init(data?: SceneCallbacks) {
+    if (data) this.callbacks = data;
     this.oxygen = 100;
     this.isDead = false;
     this.timeSinceLastUI = 0;
+    this.ambientAudioLoaded = false;
+    this.collisionAudioLoaded = false;
   }
 
   updateCallbacks(data: SceneCallbacks) {
     this.callbacks = data;
+    this.pushUiUpdate();
+  }
+
+  private getDepthMeters(): number {
+    if (!this.player) return 0;
+    return Math.max(0, Math.floor(this.player.y - this.startY));
+  }
+
+  private pushUiUpdate() {
+    const state = {
+      depth: this.getDepthMeters(),
+      oxygen: Math.max(0, this.oxygen),
+    };
+    console.log('pushUiUpdate', state);
+    this.callbacks.onUpdateUI(state);
   }
 
   preload() {
@@ -56,15 +80,14 @@ export class DepthfallScene extends Phaser.Scene {
     // this.load.image('seabed', 'assets/seabed.jpg');
 
     // AUDIO REPLACEMENT GUIDE:
-    // To replace ambient.mp3 or collision.mp3:
-    // 1. Place your files in client/public/assets/
-    // 2. Ensure they are loaded below.
-    
-    this.load.audio('ambient', 'assets/ambient.mp3');
-    this.load.audio('collision', 'assets/collision.mp3');
+    // This project ships without audio files by default.
+    // To enable SFX, place files in client/public/assets/ and uncomment:
+    // this.load.audio('ambient', 'assets/ambient.mp3');
+    this.load.audio('collision', 'assets/faAAAHh-edited-2026-02-27T08-59-45.wav');
+    this.load.audio('death', 'assets/tehelka_omelet_yeh_leh.mp3');
 
     // Procedurally generate assets if images are missing
-    const g = this.make.graphics({ x: 0, y: 0, add: false });
+    const g = this.make.graphics({ x: 0, y: 0 }, false);
     
     // Diver (Replaceable with player.png)
     if (!this.textures.exists('diver')) {
@@ -118,9 +141,14 @@ export class DepthfallScene extends Phaser.Scene {
     this.physics.world.setBounds(0, 0, 3000, 4000);
     this.lights.enable().setAmbientColor(0x334455);
 
+    this.ambientAudioLoaded = this.cache.audio.exists('ambient');
+    this.collisionAudioLoaded = this.cache.audio.exists('collision');
+
     // Audio setup
     try {
-      this.sound.play('ambient', { loop: true, volume: 0.5 });
+      if (this.ambientAudioLoaded) {
+        this.sound.play('ambient', { loop: true, volume: 0.5 });
+      }
     } catch (e) {
       console.warn("Audio context not started or file missing");
     }
@@ -135,7 +163,7 @@ export class DepthfallScene extends Phaser.Scene {
     }
 
     // Player setup
-    this.player = this.physics.add.sprite(1500, 100, 'diver');
+    this.player = this.physics.add.sprite(1500, this.startY, 'diver');
     this.player.setCollideWorldBounds(true);
     this.player.setDamping(true);
     this.player.setDrag(0.01);
@@ -145,10 +173,13 @@ export class DepthfallScene extends Phaser.Scene {
     this.playerLight = this.lights.addLight(1500, 100, 300, 0x00ffff, 1.5);
     
     // Input
-    if (this.input.keyboard) {
-        this.cursors = this.input.keyboard.createCursorKeys();
-        this.wasd = this.input.keyboard.addKeys('W,A,S,D') as any;
-    }
+    this.cursors = this.input.keyboard!.createCursorKeys();
+    this.wasd = this.input.keyboard!.addKeys({
+      W: Phaser.Input.Keyboard.KeyCodes.W,
+      A: Phaser.Input.Keyboard.KeyCodes.A,
+      S: Phaser.Input.Keyboard.KeyCodes.S,
+      D: Phaser.Input.Keyboard.KeyCodes.D
+    }) as any;
 
     // Camera
     this.cameras.main.startFollow(this.player, true, 0.05, 0.05);
@@ -172,6 +203,7 @@ export class DepthfallScene extends Phaser.Scene {
     this.pressureOverlay = this.add.rectangle(0, 0, 4000, 4000, 0xff0000, 0).setScrollFactor(0).setDepth(100);
 
     this.spawnEntities();
+    this.pushUiUpdate();
   }
 
   private spawnEntities() {
@@ -184,6 +216,7 @@ export class DepthfallScene extends Phaser.Scene {
       jelly.setPipeline('Light2D');
       jelly.setData('startY', y);
       jelly.setData('offset', Phaser.Math.Between(0, 100));
+      jelly.setData('drift', Phaser.Math.Between(10, 22));
       this.lights.addLight(x, y, 100, 0xaa88ff, 0.5);
     }
 
@@ -205,15 +238,27 @@ export class DepthfallScene extends Phaser.Scene {
   }
 
   private handleDamage(amount: number) {
+    console.log('handleDamage called', amount, 'oxygen before', this.oxygen);
     if (this.isDead) return;
-    this.oxygen -= amount;
+    this.oxygen = Math.max(0, this.oxygen - amount);
+    this.pushUiUpdate();
+    console.log('oxygen after', this.oxygen);
+    
+    // Check if player died from collision damage
+    if (this.oxygen <= 0) {
+      this.die('Collision');
+      return;
+    }
     
     // Collision feedback
     this.cameras.main.shake(200, 0.01);
     this.cameras.main.flash(100, 255, 0, 0, true);
     
+    // Play collision sound with adjustable volume
     try {
-      this.sound.play('collision');
+      if (this.collisionAudioLoaded) {
+        this.sound.play('collision', { volume: 0.7 });
+      }
     } catch (e) {}
 
     // Push back player slightly
@@ -238,7 +283,7 @@ export class DepthfallScene extends Phaser.Scene {
       clearInterval(glitchInterval);
       this.cameras.main.fadeOut(2000, 0, 0, 0);
       this.cameras.main.once('camerafadeoutcomplete', () => {
-        this.callbacks.onEnding(Math.floor(this.player.y));
+        this.callbacks.onEnding(this.getDepthMeters());
       });
     }, 3000);
   }
@@ -248,21 +293,31 @@ export class DepthfallScene extends Phaser.Scene {
     this.isDead = true;
     this.physics.pause();
     this.player.setTint(0xff0000);
+    // play death sound if available
+    try {
+      if (this.cache.audio.exists('death')) {
+        this.sound.play('death', { volume: 0.8 });
+      }
+    } catch (e) {
+      console.warn('Death sound failed to play', e);
+    }
     this.cameras.main.fadeOut(2000, 0, 0, 0);
     this.cameras.main.once('camerafadeoutcomplete', () => {
-      this.callbacks.onGameOver(Math.floor(this.player.y), reason);
+      this.callbacks.onGameOver(this.getDepthMeters(), reason);
     });
   }
 
   update(time: number, delta: number) {
-    if (this.isDead || !this.callbacks || !this.callbacks.onUpdateUI) return;
+    if (this.isDead) return;
 
-    // Depth bounds 0 to 4000
-    const depth = Math.max(0, Math.floor(this.player.y));
+    const depth = this.getDepthMeters();
+    console.log('update', depth, 'oxygen', this.oxygen);
     
     // Oxygen Depletion (faster as you go deeper)
     this.oxygen -= delta * 0.001 * (1 + depth / 2000);
     if (this.oxygen <= 0) {
+      this.oxygen = 0;
+      this.pushUiUpdate();
       this.die('Suffocation');
       return;
     }
@@ -304,24 +359,28 @@ export class DepthfallScene extends Phaser.Scene {
     }
 
     // Entity AI
+    const difficulty = Phaser.Math.Clamp(1 + depth / 900, 1, 4.5);
     this.jellyfishGroup.children.iterate((c) => {
       const jelly = c as Phaser.Physics.Arcade.Sprite;
-      const startY = jelly.getData('startY');
       const offset = jelly.getData('offset');
-      jelly.setVelocityY(Math.sin((time + offset) / 500) * 30);
+      const drift = jelly.getData('drift') as number;
+      jelly.setVelocityY(Math.sin((time + offset) / 500) * 30 * difficulty);
+      jelly.setVelocityX(Math.cos((time + offset) / 700) * drift * difficulty);
       return true;
     });
 
     if (depth > 1000) {
       const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.piranha.x, this.piranha.y);
-      if (dist < 600) {
+      const aggroRange = 600 + depth * 0.08;
+      if (dist < aggroRange) {
         // Stalk
-        this.physics.moveToObject(this.piranha, this.player, dist < 200 ? 300 : 80);
+        const speed = (dist < 200 ? 320 : 90) * difficulty;
+        this.physics.moveToObject(this.piranha, this.player, speed);
         this.piranha.rotation = Phaser.Math.Angle.BetweenPoints(this.piranha, this.player);
       } else {
         this.piranha.setVelocity(0, 0);
         // Teleport piranha near player occasionally if too far and very deep
-        if (depth > 2000 && Math.random() < 0.005) {
+        if (depth > 2000 && Math.random() < 0.004 * difficulty) {
           this.piranha.setPosition(this.player.x + Phaser.Math.Between(-800, 800), this.player.y + Phaser.Math.Between(-800, 800));
         }
       }
@@ -330,7 +389,7 @@ export class DepthfallScene extends Phaser.Scene {
     // UI Callback throttling
     this.timeSinceLastUI += delta;
     if (this.timeSinceLastUI > 100) {
-      this.callbacks.onUpdateUI({ depth, oxygen: Math.max(0, this.oxygen) });
+      this.pushUiUpdate();
       this.timeSinceLastUI = 0;
     }
   }
